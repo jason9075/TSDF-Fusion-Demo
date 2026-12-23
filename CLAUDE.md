@@ -10,6 +10,9 @@ nix develop
 
 # Start dev server with auto-reload (port 8080)
 just dev
+
+# Test the numerical pipeline (Node 22+)
+node --test 'tests/*.test.js'
 ```
 
 `just dev` uses `entr` to watch `*.html`, `*.js`, `*.css` and restarts `python3 -m http.server 8080` on changes.
@@ -25,47 +28,30 @@ This is a browser-only, zero-build educational visualization of **TSDF (Truncate
 - **Main thread** (`src/main.js`): Three.js scene, lil-gui controls, OrbitControls, UI state, auto-play orchestration
 - **Web Worker** (`src/worker.js`): All CPU-bound TSDF computation — never block the main thread with fusion logic
 
-Communication is via `postMessage`. Main → Worker messages:
+Communication is via `postMessage`. Every request is `{ id, type, data }` and gets exactly one reply `{ id, data }`; `request()` in `main.js` wraps this in a Promise.
 
-| Message | Purpose |
+| Request | Purpose |
 |---------|---------|
-| `init` | Initialize volume and scene config |
-| `acquire_depth` | Render depth map from camera at `cameraIndex` |
-| `update_gaussians` | Update Gaussian splat scene data |
-| `generate_tsdf` | Build per-frame TSDF from current depth map |
-| `fuse_tsdf` | Fuse frame TSDF into global TSDF |
-| `extract_mesh` | Run Marching Cubes on latest volume |
-| `reset` | Reset all runtime state |
-
-Worker → Main replies use mirrored type names: `ready`, `depth_acquired`, `gaussians_updated`, `frame_tsdf_generated`, `tsdf_fused`, `mesh_ready`, `reset_done`.
+| `init` | New gaussian scene and grid size, empty global volume |
+| `acquire_depth` | Render the depth map of camera `cameraIndex` with fresh depth noise |
+| `generate_tsdf` | Build the frame TSDF from the current depth map |
+| `fuse_tsdf` | Fuse the frame TSDF into the global TSDF |
+| `extract_mesh` | Run Marching Cubes on the global TSDF and measure the error to the true surface |
 
 ### Observation Pipeline
 
-The demo simulates **8 cameras** arranged in a ring (radius 2.5, height 1.0, FOV 45°). Each observation:
-1. Acquires a 48×48 depth map (`DEPTH_RES = 48`) via ray-casting against the scene
-2. Back-projects to a point cloud with Gaussian measurement noise
-3. Builds a per-frame TSDF, then fuses it into the global TSDF
+**8 cameras** stand on a ring and look at the origin (see `src/constants.js`). Each observation:
+1. Renders a 48×48 depth map of the gaussian scene. Splats are flat disks, composited front to back; the pixel takes the median depth.
+2. Builds a frame TSDF with the projective distance `D(pixel) - |p - o|`, truncated to `[-mu, mu]`. Voxels more than `mu` behind the surface stay unobserved.
+3. Fuses the frame into the global TSDF, then extracts the mesh.
 
-The UI exposes auto-play (sequential observation loop) and a manual "Next Step" button. `fastForward` mode skips per-step rendering delays.
-
-### Scene Types
-
-Two built-in analytic surfaces: **sphere** and **torus**. The worker supports an alternative **Gaussian splat** input path (`gaussianPoints`): if provided, depth maps are rendered by splatting Gaussian centres instead of ray-casting the analytic surface.
+The gaussian scene stays fixed during playback; only the depth noise changes per observation. `runPipeline()` drives both Auto Play and Next Step. `playback.run` changes on every reset, which stops older async loops.
 
 ### Core Data Structures
 
-- **`TSDFVolume`** (`src/tsdf.js`): 1D `Float32Array` for both `distances` (init 1.0) and `weights` (init 0.0), indexed as `ix + iy*size + iz*size²`. Algorithm follows Curless & Levoy (1996) weighted averaging. Has `.clone()`, `.reset()`, `.copyFrom()`, `.buildFrame()`, `.fuseVolume()`.
-- **`SurfaceSampler`** (`src/sampling.js`): Legacy helper — generates random point clouds for sphere/torus. The worker now primarily uses ray-cast depth maps rather than `SurfaceSampler`.
-
-### Key Constants (must stay in sync between main.js and worker.js)
-
-```js
-CAM_COUNT = 8
-CAM_RADIUS = 2.5
-CAM_HEIGHT = 1.0
-CAM_FOV_DEG = 45
-DEPTH_RES = 48   // exported from worker.js
-```
+- **`TSDFVolume`** (`src/tsdf.js`): 1D `Float32Array`s `distances` (world units) and `weights`, indexed as `ix + iy*size + iz*size²`. `weights === 0` means unobserved; the distance is then meaningless. Samples sit at voxel centers.
+- **Gaussians**: flat `Float32Array` with `GAUSSIAN_STRIDE` floats each. `createGaussianCloud()` fills it from the same values it draws.
+- **`extractMesh`** (`src/marching-cubes.js`): skips cells with an unobserved corner. Do not replace it with three.js' `MarchingCubes` addon, which cannot do this and also shifts the mesh by half a voxel.
 
 ### Module Loading
 
@@ -74,13 +60,13 @@ No bundler. Dependencies loaded via import map in `index.html`:
 - lil-gui 0.19.1 (CDN)
 - KaTeX 0.16.9 (CDN, for math rendering in knowledge modal)
 
-Local modules under `src/` use relative ESM imports.
+Import maps do not apply inside workers, so `worker.js` and its modules may only use relative imports.
 
 ### UI/UX Notes
 
-- **Knowledge modal**: Bilingual EN/ZH toggle. KaTeX re-renders on language switch.
-- **Nord color theme**: `style.css` uses the Nord palette throughout — keep new UI consistent with it.
-- **Slicing plane**: Renders a 2D TSDF cross-section with a heatmap colormap; driven by a GUI slider for Z position.
-- **Voxel tooltip**: Hover interaction on voxels shows TSDF value/weight.
-- **Observation counter**: `observationProgressText` tracks current / total observations in the GUI.
+- **Language**: EN/ZH applies to the whole page. Static text uses `.lang-en` / `.lang-zh` elements, dynamic text lives in `src/content.js`. Always write both.
+- **Step card**: explains what is on screen now, with formula and live statistics. Keep it in sync with the pipeline when the algorithm changes.
+- **2D panel**: depth map in step 1, horizontal TSDF slice afterwards. The slice height also cuts the 3D voxels.
+- **Voxel tooltip**: shows the last fusion of that voxel with real numbers.
+- **Nord color theme**: `style.css` uses the Nord palette throughout. TSDF colors: red = in front, white = surface, blue = behind.
 - **Indentation**: 4 spaces (JS, CSS, HTML) — matches AGENTS.md and existing source files.

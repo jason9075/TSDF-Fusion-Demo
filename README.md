@@ -21,7 +21,10 @@ The demo is implemented as a zero-build web app with `Three.js`, `lil-gui`, and 
 - Step-by-step TSDF reconstruction pipeline
 - Separate frame voxels and global voxels
 - Auto Play with pause, next-step, stop, and fast-forward controls
-- Interactive voxel hover info for distance and weight
+- Bilingual (EN / 中文) step card with the formula and live statistics of the current step
+- 2D panel with the depth map and a TSDF slice next to the 3D view
+- Voxel tooltip that shows the fusion formula with its real numbers
+- Mesh error measured against the known ideal surface
 - Adjustable TSDF and Marching Cubes parameters
 - Synthetic Gaussian splat scene generation
 
@@ -32,10 +35,14 @@ The demo is implemented as a zero-build web app with `Three.js`, `lil-gui`, and 
 ├── index.html        # App entry point
 ├── style.css         # Shared styling
 ├── src/
-│   ├── main.js       # Three.js scene, UI, playback flow
-│   ├── worker.js     # TSDF pipeline in a Web Worker
-│   ├── tsdf.js       # TSDF volume implementation
-│   └── sampling.js   # Sampling helpers
+│   ├── main.js            # Three.js scene, UI, playback flow
+│   ├── content.js         # Bilingual step card, panel and tooltip text
+│   ├── worker.js          # TSDF pipeline in a Web Worker
+│   ├── scene.js           # Cameras, depth rendering, ground-truth surface
+│   ├── tsdf.js            # Projective TSDF integration and fusion
+│   ├── marching-cubes.js  # Mesh extraction from observed cells
+│   └── constants.js       # Settings shared by both threads
+├── tests/            # Node tests for the numerical pipeline
 ├── flake.nix         # Nix dev shell
 └── Justfile          # Dev shortcuts
 ```
@@ -59,6 +66,14 @@ Without Nix, you can use a simple static server:
 
 ```bash
 python3 -m http.server 8080
+```
+
+## Tests
+
+The numerical modules run under Node 22 or newer without any dependencies:
+
+```bash
+node --test 'tests/*.test.js'
 ```
 
 ## Notes

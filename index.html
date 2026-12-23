@@ -16,7 +16,7 @@
     </script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body);"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
 </head>
 <body>
     <div id="app">
@@ -24,245 +24,331 @@
             <img loading="lazy" decoding="async" width="149" height="149" src="https://github.blog/wp-content/uploads/2008/12/forkme_left_darkblue_121621.png" alt="Fork me on GitHub">
         </a>
         <header>
-            <h1>TSDF Fusion & Mesh Extraction</h1>
-            <p>Implicit surfaces from noisy point clouds</p>
+            <h1>TSDF Fusion &amp; Mesh Extraction</h1>
+            <p class="lang-en">From noisy depth maps to a surface, one step at a time</p>
+            <p class="lang-zh hidden">從有雜訊的深度圖到表面，一步一步看懂</p>
         </header>
         <main>
             <div id="canvas-container"></div>
-            <div id="status">
-                <p id="status-message">Initializing demo...</p>
-            </div>
+            <aside id="lesson">
+                <div id="side-panel" class="hidden">
+                    <h2 id="panel-title"></h2>
+                    <canvas id="panel-canvas"></canvas>
+                    <p id="panel-depth-legend"></p>
+                    <div id="panel-tsdf-legend">
+                        <div class="legend-scale">
+                            <span>−μ <span id="legend-behind"></span></span>
+                            <span>0</span>
+                            <span><span id="legend-front"></span> +μ</span>
+                        </div>
+                        <div class="legend-bar"></div>
+                        <div class="legend-keys">
+                            <span><i class="key-unknown"></i><span id="legend-unknown"></span></span>
+                            <span><i class="key-truth"></i><span id="legend-truth"></span></span>
+                        </div>
+                    </div>
+                </div>
+                <div id="step-card" aria-live="polite">
+                    <button class="lang-toggle" type="button">Eng/中</button>
+                    <h2 id="card-title"></h2>
+                    <p id="card-text"></p>
+                    <div id="card-formula"></div>
+                    <dl id="card-stats"></dl>
+                </div>
+            </aside>
         </main>
     </div>
 
     <!-- Knowledge Modal -->
     <div id="modal-overlay" class="hidden">
         <div id="modal-content">
-            <button id="lang-toggle">Eng/中</button>
-            <button id="close-modal">&times;</button>
+            <button class="lang-toggle" type="button">Eng/中</button>
+            <button id="close-modal" type="button" aria-label="Close">&times;</button>
             <div id="modal-body">
                 <h2 class="lang-en">TSDF Fusion Knowledge Base</h2>
                 <h2 class="lang-zh hidden">TSDF 融合知識庫</h2>
                 
                 <div class="scroll-content">
                     <section>
-                        <h3 class="lang-en">1. Introduction</h3>
-                        <h3 class="lang-zh hidden">1. 簡介</h3>
-                        <p class="lang-en">The Truncated Signed Distance Function (TSDF) is a volumetric representation where each voxel stores the signed distance to the nearest surface. It is the foundation for modern 3D reconstruction techniques like KinectFusion and 3D Gaussian Splatting mesh extraction.</p>
-                        <p class="lang-zh hidden">截斷式符號距離函數（TSDF）是以體素（Voxel）為基礎的 3D 表示法，每個體素存儲著到最近表面的符號距離。它是現代 3D 重建技術（如 KinectFusion 和 3D 高斯潑濺法 3DGS 網格提取）的核心基礎。</p>
-                    </section>
-                    
-                    <section>
-                        <h3 class="lang-en">2. Mathematical Formulation</h3>
-                        <h3 class="lang-zh hidden">2. 數學公式</h3>
-                        <p class="lang-en">The core of TSDF fusion is the <strong>weighted averaging</strong> of new depth observations into a global volume. For a voxel $\mathbf{p}$:</p>
-                        <p class="lang-zh hidden">TSDF 融合的核心是將新的深度觀測值<strong>加權平均</strong>整合進全局體積中。對於體素 $\mathbf{p}$：</p>
-                        
-                        <div class="formula" id="formula-d">$$D_{i}(\mathbf{p}) = \frac{W_{i-1}(\mathbf{p})D_{i-1}(\mathbf{p}) + w_i(\mathbf{p})d_i(\mathbf{p})}{W_{i-1}(\mathbf{p}) + w_i(\mathbf{p})}$$</div>
-                        <div class="formula" id="formula-w">$$W_{i}(\mathbf{p}) = W_{i-1}(\mathbf{p}) + w_i(\mathbf{p})$$</div>
-                        
+                        <h3 class="lang-en">1. What is a TSDF?</h3>
+                        <h3 class="lang-zh hidden">1. 什麼是 TSDF？</h3>
                         <div class="lang-en">
-                            <p>Where:</p>
-                            <ul>
-                                <li>$D_i(\mathbf{p})$: Cumulative signed distance.</li>
-                                <li>$W_i(\mathbf{p})$: Cumulative confidence weight.</li>
-                                <li>$d_i(\mathbf{p})$: New distance measurement.</li>
-                                <li>$w_i(\mathbf{p})$: New measurement weight.</li>
-                            </ul>
-                            <p>The value is <strong>truncated</strong> within $[-\mu, \mu]$ to focus computation near the surface.</p>
+                            <p>Imagine the scene filled with a regular grid of small cubes, called <strong>voxels</strong>. A signed distance function (SDF) gives every voxel one number: how far it is from the surface, with a sign that tells which side it is on. The surface itself is never stored. It is simply the place where the value is <strong>zero</strong>.</p>
+                            <p><strong>Truncated</strong> means that distances larger than a limit $\mu$ are cut off, because only the values near the surface are needed to locate it. Each voxel also stores a <strong>weight</strong>: how much evidence it has collected. Weight 0 means the voxel was never observed, which is different from being empty.</p>
+                            <p>KinectFusion made this representation popular for real-time 3D scanning. Today it is also a common way to extract a mesh from Gaussian splatting scenes, for example in 2D Gaussian Splatting.</p>
                         </div>
                         <div class="lang-zh hidden">
-                            <p>其中：</p>
-                            <ul>
-                                <li>$D_i(\mathbf{p})$：累積符號距離。</li>
-                                <li>$W_i(\mathbf{p})$：累積信心權重。</li>
-                                <li>$d_i(\mathbf{p})$：新的距離量測值。</li>
-                                <li>$w_i(\mathbf{p})$：新量測值的權重。</li>
-                            </ul>
-                            <p>數值會被<strong>截斷（Truncated）</strong>在 $[-\mu, \mu]$ 範圍內，以便將運算集中在表面附近。</p>
+                            <p>想像整個場景被切成整齊的小方塊，稱為<strong>體素（voxel）</strong>。符號距離函數（SDF）給每個體素一個數字：它離表面多遠，並用正負號表示在表面的哪一側。表面本身並沒有被存下來，它就是數值等於<strong>零</strong>的地方。</p>
+                            <p><strong>截斷（Truncated）</strong>的意思是，超過上限 $\mu$ 的距離一律截掉，因為要找出表面，只需要表面附近的數值。每個體素還會存一個<strong>權重</strong>，代表累積了多少觀測證據。權重為 0 表示從未被觀測到，這和「裡面是空的」是兩回事。</p>
+                            <p>KinectFusion 讓這種表示法在即時 3D 掃描中普及。現在它也常用來從高斯潑濺場景提取網格，例如 2D Gaussian Splatting。</p>
                         </div>
                     </section>
-                    
+
                     <section>
-                        <h3 class="lang-en">3. Seminal Papers</h3>
-                        <h3 class="lang-zh hidden">3. 經典論文</h3>
+                        <h3 class="lang-en">2. Distance from One Depth Map</h3>
+                        <h3 class="lang-zh hidden">2. 從一張深度圖算出距離</h3>
+                        <div class="lang-en">
+                            <p>A depth map only knows distances along its own rays. So for a voxel $\mathbf{p}$ we find the pixel $\pi(\mathbf{p})$ that sees it, and compare the depth measured there with the distance from the camera center $\mathbf{o}$ to the voxel:</p>
+                        </div>
+                        <div class="lang-zh hidden">
+                            <p>深度圖只知道沿著自己光線方向的距離。因此對體素 $\mathbf{p}$，我們先找出看得到它的像素 $\pi(\mathbf{p})$，再比較該像素量到的深度，以及相機中心 $\mathbf{o}$ 到體素的距離：</p>
+                        </div>
+                        <div class="formula">$$\text{sdf}(\mathbf{p}) = D(\pi(\mathbf{p})) - \lVert \mathbf{p} - \mathbf{o} \rVert$$</div>
+                        <svg class="diagram" viewBox="0 0 640 250" role="img" aria-label="Projective signed distance along one camera ray">
+                            <defs>
+                                <linearGradient id="band" x1="0" x2="1">
+                                    <stop offset="0" stop-color="#bf616a"/>
+                                    <stop offset="0.5" stop-color="#ffffff"/>
+                                    <stop offset="1" stop-color="#5e81ac"/>
+                                </linearGradient>
+                            </defs>
+                            <rect x="70" y="100" width="210" height="36" fill="#bf616a"/>
+                            <rect x="280" y="100" width="200" height="36" fill="url(#band)"/>
+                            <rect x="480" y="100" width="140" height="36" fill="#4c566a"/>
+                            <path d="M40 118 L70 100 L70 136 Z" fill="#ebcb8b"/>
+                            <line x1="70" y1="118" x2="620" y2="118" stroke="#2e3440" stroke-dasharray="5 4"/>
+                            <path d="M366 66 Q394 118 366 170" fill="none" stroke="#a3be8c" stroke-width="3"/>
+                            <circle cx="325" cy="118" r="6" fill="#2e3440" stroke="#eceff4" stroke-width="2"/>
+                            <circle cx="435" cy="118" r="6" fill="#2e3440" stroke="#eceff4" stroke-width="2"/>
+                            <g stroke="#d8dee9" stroke-width="1.5">
+                                <path d="M40 200 H380 M40 194 V206 M380 194 V206"/>
+                                <path d="M280 142 V152 M480 142 V152"/>
+                            </g>
+                            <g class="diagram-text">
+                                <text x="325" y="92">d &gt; 0</text>
+                                <text x="438" y="92">d &lt; 0</text>
+                                <text x="280" y="168">+μ</text>
+                                <text x="480" y="168">−μ</text>
+                                <text x="210" y="222">D(u)</text>
+                            </g>
+                            <g class="diagram-text lang-en">
+                                <text x="48" y="86">camera o</text>
+                                <text x="175" y="86">free space: d = +μ</text>
+                                <text x="366" y="54">measured surface: d = 0</text>
+                                <text x="550" y="86">hidden: unknown</text>
+                            </g>
+                            <g class="diagram-text lang-zh hidden">
+                                <text x="48" y="86">相機 o</text>
+                                <text x="175" y="86">空曠區域：d = +μ</text>
+                                <text x="366" y="54">量到的表面：d = 0</text>
+                                <text x="550" y="86">被遮住：未知</text>
+                            </g>
+                        </svg>
+                        <div class="lang-en">
+                            <ul>
+                                <li><strong>In front of the surface</strong>: positive. Beyond $+\mu$ it is stored as $+\mu$: the ray passed through, so this is known free space.</li>
+                                <li><strong>Just behind the surface</strong>: negative, down to $-\mu$.</li>
+                                <li><strong>Deeper than $\mu$ behind it</strong>: the voxel is skipped. The camera cannot tell whether that is solid material or empty space.</li>
+                            </ul>
+                            <p>This <strong>projective</strong> distance is measured along the ray, so it is not the distance to the <em>nearest</em> surface point. When the ray meets the surface at an angle, it overestimates that distance. Both agree on where zero is, which is what matters for the surface.</p>
+                        </div>
+                        <div class="lang-zh hidden">
+                            <ul>
+                                <li><strong>在表面前方</strong>：正值。超過 $+\mu$ 就存成 $+\mu$，因為光線穿過了這裡，所以確定是空的。</li>
+                                <li><strong>緊鄰表面後方</strong>：負值，最小到 $-\mu$。</li>
+                                <li><strong>在表面後方超過 $\mu$</strong>：直接跳過。相機無法判斷那裡是實心還是空的。</li>
+                            </ul>
+                            <p>這種<strong>投影式</strong>距離是沿著光線量的，所以並不是到<em>最近</em>表面點的距離。光線斜著碰到表面時，它會高估真正的距離。不過兩者的零點位置相同，而決定表面的正是零點。</p>
+                        </div>
+                    </section>
+
+                    <section>
+                        <h3 class="lang-en">3. Fusing Many Observations</h3>
+                        <h3 class="lang-zh hidden">3. 融合多次觀測</h3>
+                        <div class="lang-en">
+                            <p>Each new frame $i$ updates every voxel it observed with a <strong>running weighted average</strong>:</p>
+                        </div>
+                        <div class="lang-zh hidden">
+                            <p>每來一幀新的觀測 $i$，就對它看到的每個體素做<strong>加權移動平均</strong>：</p>
+                        </div>
+                        <div class="formula">$$D_i(\mathbf{p}) = \frac{W_{i-1}(\mathbf{p})\,D_{i-1}(\mathbf{p}) + w_i(\mathbf{p})\,d_i(\mathbf{p})}{W_{i-1}(\mathbf{p}) + w_i(\mathbf{p})}$$</div>
+                        <div class="formula">$$W_i(\mathbf{p}) = \min\big(W_{i-1}(\mathbf{p}) + w_i(\mathbf{p}),\; W_{\max}\big)$$</div>
+                        <div class="lang-en">
+                            <ul>
+                                <li>$D_i,\ W_i$: fused distance and accumulated weight after frame $i$.</li>
+                                <li>$d_i,\ w_i$: distance and weight from the new frame. Unobserved voxels have $w_i = 0$ and keep their old value.</li>
+                            </ul>
+                            <p><strong>Example:</strong> a voxel holds $D = 0.030$ with $W = 2$. A new frame measures $d = 0.060$ with $w = 1$. The result is $(2 \times 0.030 + 1 \times 0.060) / 3 = 0.040$ and $W = 3$. The old value moves only a third of the way, because it already represents two observations.</p>
+                            <p>Only two numbers per voxel are kept, however many frames arrive. If the depth noise is independent between frames, averaging $n$ frames reduces it by about $1/\sqrt{n}$. The cap $W_{\max}$ limits this gain, but lets the volume keep adapting to new data.</p>
+                        </div>
+                        <div class="lang-zh hidden">
+                            <ul>
+                                <li>$D_i,\ W_i$：融合第 $i$ 幀之後的距離與累積權重。</li>
+                                <li>$d_i,\ w_i$：新的一幀給出的距離與權重。沒被觀測到的體素 $w_i = 0$，維持原值。</li>
+                            </ul>
+                            <p><strong>例子：</strong>某個體素目前 $D = 0.030$、$W = 2$。新的一幀量到 $d = 0.060$、$w = 1$。結果是 $(2 \times 0.030 + 1 \times 0.060) / 3 = 0.040$，而 $W = 3$。舊值只往新值移動了三分之一，因為它已經代表兩次觀測。</p>
+                            <p>不論來了多少幀，每個體素都只需要存兩個數字。如果各幀的深度雜訊互相獨立，平均 $n$ 幀大約能把雜訊降到 $1/\sqrt{n}$。上限 $W_{\max}$ 會限制這個效果，但能讓體積持續適應新資料。</p>
+                        </div>
+                    </section>
+
+                    <section>
+                        <h3 class="lang-en">4. Extracting the Mesh</h3>
+                        <h3 class="lang-zh hidden">4. 提取網格</h3>
+                        <div class="lang-en">
+                            <p>Marching Cubes looks at each cell formed by 8 neighboring voxels. If the signs differ between two corners $a$ and $b$, the surface crosses the edge between them. Linear interpolation gives the crossing point:</p>
+                        </div>
+                        <div class="lang-zh hidden">
+                            <p>Marching Cubes 會逐一檢查由 8 個相鄰體素組成的格子。如果兩個角落 $a$ 和 $b$ 的正負號不同，表面就會穿過它們之間的邊。用線性內插就能算出交點：</p>
+                        </div>
+                        <div class="formula">$$\mathbf{v} = \mathbf{p}_a + \frac{D_a}{D_a - D_b}\,(\mathbf{p}_b - \mathbf{p}_a)$$</div>
+                        <div class="lang-en">
+                            <p>This is why the mesh can be more precise than the voxel size. The 8 signs form one of $2^8 = 256$ patterns, and a lookup table lists the triangles for each.</p>
+                            <p>A cell is used only if <strong>all 8 corners were observed</strong>. Without this rule, the border between known and unknown voxels would look like a sign change, and a false second surface would appear behind the real one.</p>
+                        </div>
+                        <div class="lang-zh hidden">
+                            <p>這就是網格精度可以比體素更細的原因。8 個正負號共有 $2^8 = 256$ 種組合，每種組合要畫哪些三角形，都列在一張查找表裡。</p>
+                            <p>只有在 <strong>8 個角落都被觀測過</strong>時，才會使用這個格子。少了這條規則，已知與未知體素的交界看起來也會像變號，在真正的表面後方就會多出一層假表面。</p>
+                        </div>
+                    </section>
+
+                    <section>
+                        <h3 class="lang-en">5. Reading the Visualization</h3>
+                        <h3 class="lang-zh hidden">5. 如何閱讀畫面</h3>
+                        <div class="lang-en">
+                            <ul>
+                                <li><strong>Colored ellipsoids</strong>: the Gaussian splat scene. Each is drawn at one standard deviation.</li>
+                                <li><strong>Yellow camera and green rays</strong>: the active camera and a selection of its real depth measurements.</li>
+                                <li><strong>Red points</strong>: all valid pixels of the current depth map, lifted back to 3D.</li>
+                                <li><strong>Voxels</strong>: red = in front, white = at the surface, blue = behind. Only the voxels inside the truncation band are drawn in 3D. By default they are cut open at the slice height, so you can see the layers inside.</li>
+                                <li><strong>2D slice</strong>: a horizontal cut through the volume seen from above, at the purple outline. It also shows free space (solid red) and unknown voxels (gray). The dashed line is the true surface, and the yellow arrow marks the active camera.</li>
+                                <li><strong>Mesh</strong>: the zero level set of the global TSDF. Turn on Color Mesh by Error to see where it lies outside (red) or inside (blue) the true surface; full color means one voxel or more.</li>
+                            </ul>
+                        </div>
+                        <div class="lang-zh hidden">
+                            <ul>
+                                <li><strong>彩色橢球</strong>：高斯潑濺場景，每個橢球畫到一個標準差的大小。</li>
+                                <li><strong>黃色相機與綠色光線</strong>：目前的相機，以及它實際量到的一部分深度。</li>
+                                <li><strong>紅色點</strong>：目前深度圖中所有有效像素還原成的 3D 點。</li>
+                                <li><strong>體素</strong>：紅色在前方、白色在表面、藍色在後方。3D 畫面只畫截斷帶內的體素，而且預設會在切面高度剖開，讓你看到裡面的分層。</li>
+                                <li><strong>2D 切面</strong>：在紫色外框的位置水平切開體積，從上往下看。它也會顯示空曠區域（純紅）與未知體素（灰色）。虛線是真實表面，黃色箭頭是目前的相機方向。</li>
+                                <li><strong>網格</strong>：全域 TSDF 的零等值面。打開 Color Mesh by Error，可以看到它在真實表面的外側（紅）或內側（藍）；顏色最深代表誤差達到一個體素以上。</li>
+                            </ul>
+                        </div>
+                    </section>
+
+                    <section>
+                        <h3 class="lang-en">6. Noise Is Not Bias</h3>
+                        <h3 class="lang-zh hidden">6. 雜訊不等於偏差</h3>
+                        <div class="lang-en">
+                            <p>Two kinds of error reach the volume, and fusion treats them very differently:</p>
+                            <ul>
+                                <li><strong>Depth Noise</strong> is random and new in every frame. Averaging cancels it.</li>
+                                <li><strong>Splat Noise</strong> changes the scene itself: floaters, needles and displaced splats. The cameras see the same mistakes every time, so averaging more frames reproduces them faithfully instead of removing them.</li>
+                            </ul>
+                            <p>Even with both sliders at 0 the error does not vanish. Flat splats only approximate a curved surface, the depth map has just 48 × 48 pixels, and projective distances from different angles do not agree exactly.</p>
+                        </div>
+                        <div class="lang-zh hidden">
+                            <p>進入體積的誤差有兩種，融合對它們的效果完全不同：</p>
+                            <ul>
+                                <li><strong>Depth Noise（深度雜訊）</strong>是隨機的，每一幀都不一樣，平均之後會互相抵消。</li>
+                                <li><strong>Splat Noise（潑濺雜訊）</strong>改變的是場景本身，例如漂浮物、細針和位移的 splat。相機每次看到的都是同樣的錯誤，所以平均再多幀也只會忠實重現，不會消除。</li>
+                            </ul>
+                            <p>就算兩個滑桿都設為 0，誤差也不會完全消失。扁平的 splat 只能近似曲面，深度圖只有 48 × 48 像素，而且不同角度的投影式距離也不會完全一致。</p>
+                        </div>
+                    </section>
+
+                    <section>
+                        <h3 class="lang-en">7. Try It Yourself</h3>
+                        <h3 class="lang-zh hidden">7. 動手試試</h3>
+                        <div class="lang-en">
+                            <ol>
+                                <li><strong>Who fills the holes?</strong> Step through with Next Step and watch the 2D slice. Each camera adds its own region. After 8 cameras, orbit below the object: the bottom is still open, because every camera looks down from above.</li>
+                                <li><strong>Noise or bias?</strong> Set Splat Noise to 0 and Depth Noise to 0.1, then compare the mesh after 8 and after 40 observations. Then try the opposite: Splat Noise 1 and Depth Noise 0.</li>
+                                <li><strong>μ too large.</strong> Set Truncation μ to 10 with the torus. The band becomes thicker than the tube, so measurements from opposite sides overwrite each other and the shape is damaged.</li>
+                                <li><strong>μ too small.</strong> Set it to 1. Fewer cells have all 8 corners observed, so holes appear.</li>
+                                <li><strong>Demand more evidence.</strong> After playback, raise MC Weight Threshold. Areas seen by few cameras disappear first.</li>
+                            </ol>
+                        </div>
+                        <div class="lang-zh hidden">
+                            <ol>
+                                <li><strong>是誰補上破洞？</strong>用 Next Step 逐步執行，觀察 2D 切面，每台相機都會補上自己看到的區域。8 台相機都跑完後，把視角轉到物體下方：底部還是開的，因為所有相機都是從上方往下看。</li>
+                                <li><strong>雜訊還是偏差？</strong>把 Splat Noise 設為 0、Depth Noise 設為 0.1，比較 8 次與 40 次觀測後的網格。接著反過來，把 Splat Noise 設為 1、Depth Noise 設為 0，再比較一次。</li>
+                                <li><strong>μ 太大。</strong>選擇 torus，把 Truncation μ 設為 10。截斷帶會比環管還厚，兩側的量測互相覆蓋，形狀就會被破壞。</li>
+                                <li><strong>μ 太小。</strong>設為 1。8 個角落都有觀測的格子變少，網格會出現破洞。</li>
+                                <li><strong>要求更多證據。</strong>播放結束後調高 MC Weight Threshold，較少相機看到的區域會最先消失。</li>
+                            </ol>
+                        </div>
+                    </section>
+
+                    <section>
+                        <h3 class="lang-en">8. Controls Reference</h3>
+                        <h3 class="lang-zh hidden">8. 參數說明</h3>
+                        <div class="lang-en">
+                            <h4>Playback</h4>
+                            <ul>
+                                <li><strong>Next Step</strong>: finishes the current step and pauses on the next one. It also starts the demo.</li>
+                                <li><strong>Observation Count</strong>: total number of frames. The 8 cameras take turns, so 40 observations are 5 laps.</li>
+                            </ul>
+                            <h4>Scene</h4>
+                            <ul>
+                                <li><strong>Gaussian Count</strong>: too few splats leave gaps in the depth map, and therefore holes in the mesh.</li>
+                                <li><strong>Splat Noise</strong>: amount of 3DGS-style artifacts. At 1.0, about 8% of the splats are floaters, 10% needles and 7% oversized blobs, and all others are slightly displaced. At 0, every center lies exactly on the ideal surface.</li>
+                                <li><strong>Depth Noise σ</strong>: standard deviation of the random error added to each depth pixel, in world units.</li>
+                            </ul>
+                            <h4>TSDF Volume</h4>
+                            <ul>
+                                <li><strong>Grid Resolution</strong>: number of voxels N per side. The volume covers $[-2, 2]^3$, so one voxel is $4/N$ wide. Memory grows with $N^3$: doubling N needs 8 times as much.</li>
+                                <li><strong>Truncation μ</strong>: half-width of the band, in voxels. It should be larger than the depth noise, but smaller than half the thinnest part of the object. A few voxels is a common choice.</li>
+                                <li><strong>Observation Weight</strong>: the weight $w$ of each new frame. If it is constant and the cap is never reached, it cancels out of the average. It matters relative to Max TSDF Weight and MC Weight Threshold.</li>
+                                <li><strong>Max TSDF Weight</strong>: the cap $W_{\max}$. Low values follow changes quickly but stay noisier; high values average over more frames but react slowly.</li>
+                                <li><strong>MC Weight Threshold</strong>: minimum weight that all 8 corners of a cell need. Higher values remove weakly supported surface.</li>
+                            </ul>
+                        </div>
+                        <div class="lang-zh hidden">
+                            <h4>播放</h4>
+                            <ul>
+                                <li><strong>Next Step</strong>：結束目前的步驟，並停在下一步。也可以直接用它開始。</li>
+                                <li><strong>Observation Count</strong>：總幀數。8 台相機輪流觀測，所以 40 次觀測就是 5 圈。</li>
+                            </ul>
+                            <h4>場景</h4>
+                            <ul>
+                                <li><strong>Gaussian Count</strong>：splat 太少時，深度圖會有空隙，網格也就跟著出現破洞。</li>
+                                <li><strong>Splat Noise</strong>：3DGS 風格瑕疵的程度。設為 1.0 時，約 8% 的 splat 是漂浮物、10% 是細針、7% 是過大的團塊，其餘則有輕微位移。設為 0 時，所有中心都精確落在理想表面上。</li>
+                                <li><strong>Depth Noise σ</strong>：每個深度像素隨機誤差的標準差，以世界座標為單位。</li>
+                            </ul>
+                            <h4>TSDF 體積</h4>
+                            <ul>
+                                <li><strong>Grid Resolution</strong>：每邊的體素數量 N。體積範圍是 $[-2, 2]^3$，所以一個體素寬 $4/N$。記憶體以 $N^3$ 成長，N 變成兩倍就需要 8 倍。</li>
+                                <li><strong>Truncation μ</strong>：截斷帶的半寬度，單位是體素。它應該大於深度雜訊，但小於物體最薄處的一半。常見的選擇是幾個體素。</li>
+                                <li><strong>Observation Weight</strong>：每一幀新觀測的權重 $w$。如果它固定不變，也沒有碰到上限，在平均時就會被約掉。真正有影響的是它相對於 Max TSDF Weight 和 MC Weight Threshold 的大小。</li>
+                                <li><strong>Max TSDF Weight</strong>：上限 $W_{\max}$。較低時能快速反映變化，但雜訊較多；較高時會平均更多幀，但反應較慢。</li>
+                                <li><strong>MC Weight Threshold</strong>：格子的 8 個角落都必須達到的最低權重。調高可以移除證據不足的表面。</li>
+                            </ul>
+                        </div>
+                    </section>
+
+                    <section>
+                        <h3 class="lang-en">9. What This Demo Simplifies</h3>
+                        <h3 class="lang-zh hidden">9. 這個 Demo 簡化了什麼</h3>
+                        <div class="lang-en">
+                            <ul>
+                                <li><strong>Camera poses are known.</strong> KinectFusion must also estimate them for every frame, by aligning the new depth map to the model (ICP).</li>
+                                <li><strong>Every pixel has the same weight.</strong> Real systems often give less weight to surfaces that are far away or seen at a shallow angle.</li>
+                                <li><strong>The frame TSDF is stored separately</strong> so that you can look at it. Real systems usually update the global volume directly.</li>
+                                <li><strong>The whole grid is stored.</strong> Large scenes use voxel hashing or octrees to keep only the voxels near surfaces.</li>
+                                <li><strong>Depth rendering is simplified.</strong> Splats are treated as flat disks, those facing away are ignored, and each pixel takes the depth where the accumulated opacity reaches 0.5.</li>
+                            </ul>
+                        </div>
+                        <div class="lang-zh hidden">
+                            <ul>
+                                <li><strong>相機位姿是已知的。</strong>KinectFusion 還必須把新的深度圖對齊到模型（ICP），估計出每一幀的位姿。</li>
+                                <li><strong>每個像素的權重都相同。</strong>實際系統通常會降低較遠或斜看表面的權重。</li>
+                                <li><strong>單幀 TSDF 另外存一份</strong>，是為了讓你能看到它。實際系統通常直接更新全域體積。</li>
+                                <li><strong>儲存了整個網格體積。</strong>大型場景會用 voxel hashing 或八叉樹，只保留表面附近的體素。</li>
+                                <li><strong>深度渲染經過簡化。</strong>Splat 被當成扁平圓盤，背對相機的會被忽略，每個像素取累積不透明度達到 0.5 時的深度。</li>
+                            </ul>
+                        </div>
+                    </section>
+
+                    <section>
+                        <h3 class="lang-en">10. Papers</h3>
+                        <h3 class="lang-zh hidden">10. 經典論文</h3>
                         <ul>
-                            <li class="lang-en"><strong>Curless & Levoy (1996)</strong>: <em>"A Volumetric Method for Building Complex Models from Range Images"</em>. The original paper that defined weighted volumetric fusion.</li>
-                            <li class="lang-en"><strong>Newcombe et al. (2011)</strong>: <em>"KinectFusion: Real-Time Dense Surface Mapping and Tracking"</em>. Adapted TSDF for real-time GPU-accelerated SLAM.</li>
-                            <li class="lang-zh hidden"><strong>Curless & Levoy (1996)</strong>: <em>"A Volumetric Method for Building Complex Models from Range Images"</em>。定義了加權體積融合的原創論文。</li>
-                            <li class="lang-zh hidden"><strong>Newcombe et al. (2011)</strong>: <em>"KinectFusion: Real-Time Dense Surface Mapping and Tracking"</em>。將 TSDF 應用於 GPU 加速的即時 SLAM。</li>
+                            <li><strong>Curless &amp; Levoy (1996)</strong>: <em>A Volumetric Method for Building Complex Models from Range Images</em>. <span class="lang-en">Introduced the weighted volumetric fusion used here.</span><span class="lang-zh hidden">提出這裡使用的加權體積融合方法。</span></li>
+                            <li><strong>Lorensen &amp; Cline (1987)</strong>: <em>Marching Cubes: A High Resolution 3D Surface Construction Algorithm</em>. <span class="lang-en">The original Marching Cubes paper.</span><span class="lang-zh hidden">Marching Cubes 的原始論文。</span></li>
+                            <li><strong>Newcombe et al. (2011)</strong>: <em>KinectFusion: Real-Time Dense Surface Mapping and Tracking</em>. <span class="lang-en">Real-time TSDF fusion and camera tracking on the GPU.</span><span class="lang-zh hidden">在 GPU 上即時完成 TSDF 融合與相機追蹤。</span></li>
+                            <li><strong>Huang et al. (2024)</strong>: <em>2D Gaussian Splatting for Geometrically Accurate Radiance Fields</em>. <span class="lang-en">Extracts meshes from splats with TSDF fusion of rendered depth maps.</span><span class="lang-zh hidden">把渲染出的深度圖做 TSDF 融合，從 splat 提取網格。</span></li>
                         </ul>
-                    </section>
-
-                    <section>
-                        <h3 class="lang-en">4. Reconstruction Pipeline</h3>
-                        <h3 class="lang-zh hidden">4. 重建流程</h3>
-                        <div class="lang-en">
-                            <p>This demo follows a simplified KinectFusion-style loop: one of the eight virtual cameras captures one depth map, that single observation becomes a frame TSDF, the frame TSDF is fused into a global TSDF, and the latest field is converted into a mesh.</p>
-                            <ol>
-                                <li><strong>Acquire Depth</strong>: The current virtual camera on the 8-camera ring records the first visible surface hit along each ray. This produces one low-resolution depth map and one point-cloud observation for the current frame.</li>
-                                <li><strong>Generate TSDF</strong>: The current frame point cloud updates a fresh frame-local TSDF. The colored voxel band shows which cells are affected by that one observation.</li>
-                                <li><strong>TSDF Fuse</strong>: The current frame TSDF is merged into the persistent global TSDF by weighted averaging. Camera 1 initializes the global TSDF; later cameras refine it.</li>
-                                <li><strong>Marching Cubes</strong>: Marching Cubes runs on the latest TSDF, meaning the initialized global TSDF for camera 1 and the fused global TSDF for later cameras.</li>
-                            </ol>
-                            <p style="font-size: 0.8rem; font-style: italic; opacity: 0.7;">This is still a browser-scale approximation: it uses low-resolution synthetic depth and lightweight normal handling, but the data dependency now matches the core demo loop of depth → frame TSDF → global TSDF → mesh extraction.</p>
-                        </div>
-
-                        <div class="lang-zh hidden">
-                            <p>這個 Demo 採用簡化版的 KinectFusion 教學流程：8 台虛擬相機會沿著固定環狀位置輪流擷取深度圖，再把每次觀測轉成單幀 TSDF，接著融合進全域 TSDF，最後把最新的數值場提取成網格。</p>
-                            <ol>
-                                <li><strong>Acquire Depth</strong>：目前輪到的虛擬相機朝物體中心發射視線，記錄每條光線第一次撞到表面的深度。這一步會得到單幀深度圖與對應的點雲觀測。</li>
-                                <li><strong>Generate TSDF</strong>：把目前幀的點雲寫入一個新的單幀 TSDF。畫面中的體素帶顯示這次觀測實際影響到哪些格子。</li>
-                                <li><strong>TSDF Fuse</strong>：把單幀 TSDF 以加權平均方式融合進持久的全域 TSDF。第一台相機只負責初始化全域 TSDF，之後的相機才會持續精煉它。</li>
-                                <li><strong>Marching Cubes</strong>：Marching Cubes 永遠對最新的 TSDF 執行，也就是第一台相機初始化出的全域 TSDF，或後續融合後的全域 TSDF。</li>
-                            </ol>
-                            <p style="font-size: 0.8rem; font-style: italic; opacity: 0.7;">這仍然是瀏覽器規模的近似版：它使用低解析度的合成深度與較輕量的法向處理，但資料依賴已對齊這個 demo 的核心流程：depth → frame TSDF → global TSDF → mesh extraction。</p>
-                        </div>
-                    </section>
-
-                    <section>
-                        <h3 class="lang-en">5. How to Read Each Visualization</h3>
-                        <h3 class="lang-zh hidden">5. 如何閱讀每個視覺化結果</h3>
-                        <div class="lang-en">
-                            <ul>
-                                <li><strong>Camera pyramids + scan rays</strong>: indicate where observations come from and which directions are sampled.</li>
-                                <li><strong>Red points</strong>: the current observation's depth map back-projected into 3D.</li>
-                                <li><strong>Frame voxels</strong>: the voxels touched by the current observation and used to build the current frame TSDF.</li>
-                                <li><strong>Global voxels</strong>: the voxels that already exist in the fused global TSDF after Step 3.</li>
-                                <li><strong>Blue mesh</strong>: the zero-isosurface extracted from the latest TSDF after Marching Cubes and optional weight-threshold filtering.</li>
-                            </ul>
-                        </div>
-                        <div class="lang-zh hidden">
-                            <ul>
-                                <li><strong>相機金字塔與掃描射線</strong>：表示觀測是從哪裡來，以及目前取樣的方向。</li>
-                                <li><strong>紅色點雲</strong>：目前這次觀測從深度圖回投影得到的 3D 點雲。</li>
-                                <li><strong>Frame voxels</strong>：被目前觀測觸及、用來建立這一幀 frame TSDF 的體素。</li>
-                                <li><strong>Global voxels</strong>：在 Step 3 之後，已經存在於融合後 global TSDF 裡的體素。</li>
-                                <li><strong>藍色網格</strong>：對最新 TSDF 執行 Marching Cubes，並套用可選權重門檻後提取出的零等值面。</li>
-                            </ul>
-                        </div>
-                    </section>
-
-                    <section>
-                        <h3 class="lang-en">6. Why Noise and Outliers Matter</h3>
-                        <h3 class="lang-zh hidden">6. 為什麼雜訊與離群點很重要</h3>
-                        <p class="lang-en">This refactor no longer injects random free-floating outlier points. Point clouds now come only from each observation camera's depth observation of the gaussian splat scene. The remaining noise is measurement noise: back-projected points can still jitter slightly, and splat geometry itself can be imperfect when Splat Noise is high. TSDF fusion helps because repeated observations average those local errors into a smoother global field.</p>
-                        <p class="lang-zh hidden">這次重構後，系統不再額外注入隨機漂浮的 outlier 點。現在的點雲只來自每次觀測相機對 gaussian splat 場景的深度觀測。剩下的雜訊主要是量測雜訊：回投影的點仍可能有些微抖動，而當 Splat Noise 很高時，splat 幾何本身也可能不完美。TSDF 融合的作用就在於把這些局部誤差透過多次觀測平均成更平滑的全域數值場。</p>
-                    </section>
-
-                    <section>
-                        <h3 class="lang-en">7. GUI Parameters Reference</h3>
-                        <h3 class="lang-zh hidden">7. GUI 參數說明</h3>
-
-                        <div class="lang-en">
-                            <h4>Observation Count</h4>
-                            <p>How many total observation steps Auto Play will run. The scene still contains 8 fixed virtual cameras; Auto Play cycles through them in order. For example, 800 observations means 100 full laps around the same 8 cameras.</p>
-
-                            <h4>Grid Resolution</h4>
-                            <p>The <em>N</em> in the shared N×N×N voxel grid used by voxelization, TSDF fusion, and Marching Cubes. All three steps must use the same grid, so this is a top-level setting.</p>
-                            <p>Since the world space spans $[-2, 2]^3$ (extent = 2.0), voxel size is: $$\text{voxelSize} = \frac{2 \times \text{extent}}{N} = \frac{4}{N}$$The GUI shows the current voxel size as a read-only field (↳ Voxel Size) directly below the slider.</p>
-                            <ul>
-                                <li><strong>Higher N</strong>: finer surface detail, but memory and compute scale as N³. At N=64, voxelSize = 4/64 = 0.0625; at N=32, voxelSize = 0.125.</li>
-                                <li><strong>Lower N</strong>: faster, but the extracted mesh looks blocky because a sphere of radius 1 only spans $2/\text{voxelSize}$ voxels across its diameter.</li>
-                            </ul>
-
-                            <h4>Gaussian Splat <small>(Step 1)</small></h4>
-                            <ul>
-                                <li><strong>Surface Type</strong>: The underlying geometry (sphere or torus) that gaussian centers are sampled from. Changing this regenerates the whole splat scene.</li>
-                                <li><strong>Gaussian Count</strong>: Number of gaussian instances. More gaussians = denser point clouds and more stable frame/global TSDF updates.</li>
-                                <li><strong>Splat Noise</strong>: Controls the probability and magnitude of 3DGS-style artifacts.
-                                    <ul>
-                                        <li><strong>0.0</strong>: All gaussians sit exactly on the ideal surface with no jitter — a perfect clean scene.</li>
-                                        <li><strong>1.0</strong>: Full artifact mix: floaters (8%, drift off-surface), needles (10%, elongated at edges), oversized blobs (7%), plus position jitter on normal gaussians.</li>
-                                        <li>The generated positions are passed directly to the worker as the Step 2 point cloud, so the splat distribution is faithfully reflected in reconstruction.</li>
-                                    </ul>
-                                </li>
-                            </ul>
-
-                            <h4>TSDF Volume</h4>
-                            <ul>
-                                <li><strong>Truncation μ in voxels (Steps 2–3)</strong>: The half-width of the truncation band, expressed as a <em>number of voxels</em>. The actual world-space distance is $\mu = \mu_\text{voxels} \times \text{voxelSize}$, so it automatically scales with resolution.
-                                    <ul>
-                                        <li>In Step 2, it defines the frame-TSDF truncation neighborhood around each observation.</li>
-                                        <li>In Step 3, the same truncation band controls how much of that frame TSDF contributes during fusion.</li>
-                                        <li>Larger μ → wider band, smoother field, but blurrier surfaces and more outlier influence. KinectFusion recommends 3–5 voxels.</li>
-                                        <li>Smaller μ → sharper surfaces, but gaps may appear where surface coverage is thin.</li>
-                                    </ul>
-                                </li>
-                                <li><strong>Observation Weight (Step 3)</strong>: The per-frame weight used when the current frame TSDF is fused into the global TSDF.
-                                    $$D_i = \frac{W_{i-1}D_{i-1} + w_i d_i}{W_{i-1} + w_i}$$
-                                    In the current implementation, a single frame first collapses all same-frame hits inside one voxel into one average distance, so each voxel in a frame TSDF has weight at most 1. This slider controls how strongly that frame contributes when merged into the global TSDF.
-                                </li>
-                                <li><strong>Max TSDF Weight (Step 3)</strong>: Cap on the cumulative weight $W_i$, i.e. <code>W_i = min(W_{i-1} + w_i, maxWeight)</code>. This prevents early observations from permanently dominating the average as more frames arrive.
-                                    <ul>
-                                        <li><strong>Lower cap</strong>: the field stays responsive to new data — useful in dynamic scenes where surfaces move.</li>
-                                        <li><strong>Higher cap</strong>: the field converges more confidently as observations accumulate, but reacts slowly to corrections.</li>
-                                        <li><em>Note:</em> This parameter matters only in the global TSDF. Frame TSDF voxels are clamped to one observation per frame by design.</li>
-                                    </ul>
-                                </li>
-                                <li><strong>MC Weight Threshold (Step 4)</strong>: Filters the field before Marching Cubes. Cells with insufficient TSDF support are suppressed so low-confidence fragments are less likely to appear as mesh.
-                                    <ul>
-                                        <li><strong>Lower threshold</strong>: keeps more surface detail, but also keeps more weakly supported fragments.</li>
-                                        <li><strong>Higher threshold</strong>: removes more small noisy components, but may also erase thin or newly observed structures.</li>
-                                    </ul>
-                                </li>
-                            </ul>
-                        </div>
-
-                        <div class="lang-zh hidden">
-                            <h4>Observation Count</h4>
-                            <p>控制 Auto Play 總共要跑幾次觀測。場景中的虛擬相機仍固定是 8 台；Auto Play 只是依序重複使用這 8 台相機。因此若設定為 800，就代表沿著同一圈 8 台相機總共跑 100 圈。</p>
-
-                            <h4>Grid Resolution</h4>
-                            <p>三個步驟共用的 N×N×N 體素格子的邊長 N。體素化、TSDF 融合、Marching Cubes 三者必須使用同一個格子，因此這是頂層共享參數。</p>
-                            <p>場景世界空間範圍為 $[-2, 2]^3$（extent = 2.0），因此 voxel 大小為：$$\text{voxelSize} = \frac{2 \times \text{extent}}{N} = \frac{4}{N}$$控制面板在 Resolution 滑桿正下方有 ↳ Voxel Size 唯讀欄位，即時顯示目前的格子大小。</p>
-                            <ul>
-                                <li><strong>N 越大</strong>：表面細節越精細，但記憶體與計算量以 N³ 成長。N=64 時 voxelSize = 0.0625；N=32 時 voxelSize = 0.125。</li>
-                                <li><strong>N 越小</strong>：速度快，但提取出的網格會呈現方塊感，因為半徑 1 的球只橫跨 $2/\text{voxelSize}$ 個格子。</li>
-                            </ul>
-
-                            <h4>Gaussian Splat <small>（Step 1）</small></h4>
-                            <ul>
-                                <li><strong>Surface Type</strong>：Gaussian 中心點採樣的基底幾何（球體或環面）。更換後會重新生成整個 splat 場景。</li>
-                                <li><strong>Gaussian Count</strong>：Gaussian 實例數量。越多代表點雲越密集，單幀與全域 TSDF 也會更穩定。</li>
-                                <li><strong>Splat Noise</strong>：控制 3DGS 風格 artifact 的出現機率與偏移幅度。
-                                    <ul>
-                                        <li><strong>0.0</strong>：所有 gaussian 精確落在理想表面上，無任何偏移，代表完美的重建場景。</li>
-                                        <li><strong>1.0</strong>：完整 artifact 配置：floater（8%，漂浮在表面外）、needle（10%，邊緣處的細長型）、oversized blob（7%，覆蓋均勻區域的大型 gaussian），加上一般 gaussian 的位置抖動。</li>
-                                        <li>生成的位置會直接傳給 worker 作為 Step 2 的點雲來源，因此 splat 分布會忠實反映到重建結果中。</li>
-                                    </ul>
-                                </li>
-                            </ul>
-
-                            <h4>TSDF Volume</h4>
-                            <ul>
-                                <li><strong>Truncation μ（voxel 數，Steps 2–3）</strong>：截斷帶的半寬度，以<em>格子數</em>為單位。實際世界空間距離為 $\mu = \mu_\text{voxels} \times \text{voxelSize}$，因此會自動隨 resolution 縮放。
-                                    <ul>
-                                        <li>在 Step 2 中，它決定單幀 TSDF 在每個觀測點周圍的截斷鄰域。</li>
-                                        <li>在 Step 3 中，同一個截斷帶會決定這份單幀 TSDF 能如何影響全域 TSDF。</li>
-                                        <li>μ 越大 → 截斷帶越寬，數值場越平滑，但表面較模糊、離群點影響範圍也更大。KinectFusion 建議使用 3–5 格。</li>
-                                        <li>μ 越小 → 表面越銳利，但若點雲覆蓋率不足，可能出現破洞。</li>
-                                    </ul>
-                                </li>
-                                <li><strong>Observation Weight（Step 3）</strong>：把目前 frame TSDF 融合進 global TSDF 時所使用的每幀權重。
-                                    $$D_i = \frac{W_{i-1}D_{i-1} + w_i d_i}{W_{i-1} + w_i}$$
-                                    在目前實作中，單一 frame 會先把落在同一 voxel 的同幀觀測平均成一個距離值，因此 frame TSDF 裡每個 voxel 的 weight 最多只有 1。這個參數控制的是「這一整幀」在 Step 3 融合進 global TSDF 時的影響力。
-                                </li>
-                                <li><strong>Max TSDF Weight（Step 3）</strong>：累積權重 $W_i$ 的上限，即 <code>W_i = min(W_{i-1} + w_i, maxWeight)</code>，防止早期觀測隨著幀數增加而永遠主導均值。
-                                    <ul>
-                                        <li><strong>上限較低</strong>：數值場持續對新資料保持響應——適合動態場景或表面有移動的情況。</li>
-                                        <li><strong>上限較高</strong>：觀測累積後收斂更穩定，但對後續修正的反應較慢。</li>
-                                        <li><em>注意：</em>這個上限只影響 global TSDF。frame TSDF 在設計上每個 voxel 每幀最多只會得到一次觀測權重。</li>
-                                    </ul>
-                                </li>
-                                <li><strong>MC Weight Threshold（Step 4）</strong>：在 Marching Cubes 前先過濾低支撐度的體素欄位，降低低權重碎片直接長成 mesh 的機率。
-                                    <ul>
-                                        <li><strong>門檻較低</strong>：能保留更多表面細節，但也較容易留下弱支撐的碎片。</li>
-                                        <li><strong>門檻較高</strong>：能去除更多小型雜點，但也可能讓薄片或剛被觀測到的結構一起消失。</li>
-                                    </ul>
-                                </li>
-                            </ul>
-                        </div>
                     </section>
                 </div>
             </div>
